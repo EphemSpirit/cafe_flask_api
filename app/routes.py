@@ -3,6 +3,7 @@ from sqlalchemy import exc
 from sqlalchemy.sql.expression import func
 from app.models.cafe import Cafe
 from app.extensions import db
+import os
 
 def register_routes(app):
     @app.get("/")
@@ -12,14 +13,14 @@ def register_routes(app):
     @app.get("/random")
     def random():
         cafe = db.session.execute(db.select(Cafe).order_by(func.random()).limit(1)).scalar()
-        return jsonify(cafe=cafe.to_dict())
+        return jsonify(cafe=cafe.to_dict()), 200
 
 
     @app.get("/all")
     def all_cafes():
         cafes = db.session.execute(db.select(Cafe)).scalars()
         cafe_dicts = [cafe.to_dict() for cafe in cafes]
-        return jsonify(cafe_dicts)
+        return jsonify(cafe_dicts), 200
 
 
     # HTTP GET - Read Record
@@ -29,14 +30,14 @@ def register_routes(app):
         cafes = db.session.execute(db.select(Cafe).where(Cafe.location == location)).scalars().all()
         if cafes:
             cafe_dicts = [cafe.to_dict() for cafe in cafes]
-            return jsonify(cafe_dicts)
+            return jsonify(cafe_dicts), 200
         else:
             error_dict = {
                 "error": {
                     "Not Found": "Sorry, we don't have a cafe at that location"
                 }
             }
-            return jsonify(error_dict)
+            return jsonify(error_dict), 404
 
     # HTTP POST - Create Record
     @app.post("/add")
@@ -60,14 +61,36 @@ def register_routes(app):
                 "response": {
                     "success": "Successfully added the new cafe"
                 }
-            })
-        except exc.StatementError, exc.IntegrityError:
+            }), 201
+        except (exc.StatementError, exc.IntegrityError):
             return  jsonify({
                 "response": {
                     "error": "There was an error creating the cafe"
                 }
-            })
+            }), 404
 
     # HTTP PUT/PATCH - Update Record
+    @app.patch("/update-price/<int:id>")
+    def update_price(id):
+        try:
+            cafe = db.get(Cafe, id)
+            cafe.coffee_price = request.args.get("coffee_price")
+            db.session.commit()
+            return jsonify(response={"success": "Successfully updated the price."}), 200
+        except AttributeError:
+            return jsonify(error={"Not Found": "Sorry, no cafe with that id was found in the database"}), 404
 
     # HTTP DELETE - Delete Record
+    @app.delete("/report-closed/<int:id>")
+    def delete(id):
+        if request.args.get("api-key") == os.getenv("API_KEY"):
+            try:
+                cafe = db.get(Cafe, id)
+            except AttributeError:
+                return jsonify({"error": {"Not Found": "Sorry, a cafe with that id was not found in the database"}}), 404
+            else:
+                db.session.delete(cafe)
+                db.session.commit()
+                return jsonify(response={"success": "Cafe successfully deleted"}), 200
+        else:
+            return jsonify(response={"error": "Sorry, that's not allowed. Make sure you have the correct api_key"})
